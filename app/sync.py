@@ -230,7 +230,9 @@ def run(full=False, restart=False):
         if ts:
             db.set_meta(con, "purchases_ts", ts)
         try:
-            cats = (b.call("crm.category.list", {"entityTypeId": ptype}) or {}).get("categories", [])
+            res = (b.call("crm.category.list", {"entityTypeId": ptype}) or {}).get("result") or {}
+            cats = res.get("categories", [])
+            print(f"  Воронки закупок: {', '.join(str(c.get('name')) for c in cats) or 'не найдены'}")
             db.set_meta(con, "purchase_categories",
                         json.dumps({str(c["id"]): c.get("name") for c in cats}, ensure_ascii=False))
         except B24Error as e:
