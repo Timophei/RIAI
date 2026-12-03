@@ -252,7 +252,7 @@ $box = 'riai-box-' . $purchaseId;
 .riai .riai-sel{color:#2b8a3e}
 .riai .riai-small{font-size:12px}
 .riai .riai-analog{color:#a0662b}
-.riai .riai-cat{color:#525c69;background:#eef2f5;border-radius:3px;display:inline-block;padding:0 6px;margin-top:2px}
+.riai .riai-cat{color:#a32d2d;font-size:14px;font-weight:600;margin-top:8px}
 .riai h3{font-size:15px;margin:22px 0 8px}
 .riai .note{background:#f5f7f9;padding:8px 10px;border-radius:4px;margin-bottom:10px;color:#525c69}
 </style>
@@ -282,7 +282,15 @@ $box = 'riai-box-' . $purchaseId;
 </tr>
 <tr>
   <?php foreach ($cols as $i => $s): ?>
-  <th class="c<?= $sepCls($i) ?>"><a href="<?= $lnkCompany($s['company_id']) ?>" target="_blank"><?= $h($s['company']) ?></a></th>
+  <th class="c<?= $sepCls($i) ?>"><a href="<?= $lnkCompany($s['company_id']) ?>" target="_blank"><?= $h($s['company']) ?></a><?php if ($i >= $nMain):
+      $cats = [];
+      foreach ($r['positions'] as $p) {
+          $c = $cellOf($i, $s, $p['id']);
+          $cn = $c && !empty($c['category_id']) ? ($r['categories'][$c['category_id']] ?? null) : null;
+          if ($cn) $cats[$cn] = true;
+      }
+      if ($cats): ?><div class="riai-cat"><?= $h(implode(', ', array_keys($cats))) ?></div><?php endif;
+  endif; ?></th>
   <?php endforeach; ?>
 </tr>
 <?php foreach ($r['positions'] as $p): ?>
@@ -298,9 +306,6 @@ $box = 'riai-box-' . $purchaseId;
       <span class="<?= $isBest ? 'riai-best' : ($c['comparable'] ? '' : 'riai-muted') ?>"
             title="<?= $c['comparable'] ? '' : 'Другая единица — напрямую не сравнивать' ?>"><?= $priceHtml($c) ?></span><?= $c['selected'] ? ' <span class="riai-sel">✓</span>' : '' ?>
       <div class="riai-muted riai-small"><?= $h($c['date']) ?></div>
-      <?php if ($i >= $nMain && !empty($c['category_id']) && !empty($r['categories'][$c['category_id']])): ?>
-        <div class="riai-small riai-cat">воронка: <?= $h($r['categories'][$c['category_id']]) ?></div>
-      <?php endif; ?>
       <?php if (!empty($c['analog'])): ?><div class="riai-small riai-analog" title="Цена за другой товар того же типа">аналог: <?= $h($c['position']) ?></div><?php endif; ?>
     <?php endif; ?>
   </td>
