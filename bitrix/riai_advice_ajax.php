@@ -211,8 +211,8 @@ $morePool = $r['more_pool'] ?? 'cells';
 // ячейка столбца: левый блок — история своей воронки, правый — других воронок
 $cellOf = fn($i, $s, $pid) => ($i < $nMain ? ($s['cells'][$pid] ?? null) : ($s[$morePool][$pid] ?? null));
 $catName = $r['category']['name'] ?? null;
-$titleMain = $catName ? 'История «' . $catName . '»' : 'Тот же товар — кто предлагал';
-$titleMore = $catName ? 'Другие воронки и аналоги' : 'Другие поставщики и аналоги';
+$titleMain = $catName ? 'Предложения ' . $catName : 'Предложения этой воронки';
+$titleMore = 'Предложения других заводов';
 $sepCls = fn($i) => $i === $nMain ? ' riai-sep' : '';
 // лучшая цена в строке (считаем по обоим блокам) (за базовую единицу, только сопоставимые)
 $rowBest = [];
@@ -252,7 +252,8 @@ $box = 'riai-box-' . $purchaseId;
 .riai .riai-sel{color:#2b8a3e}
 .riai .riai-small{font-size:12px}
 .riai .riai-analog{color:#a0662b}
-.riai .riai-cat{color:#525c69;font-size:13px;font-weight:600;margin-top:6px}
+.riai .riai-cat{display:inline-block;margin-top:8px;padding:2px 10px;border-radius:4px;background:#fff;
+  border:1px solid #e1e5ea;color:#333;font-weight:400;font-size:13px;border-bottom:1px dashed #a8adb4}
 .riai h3{font-size:15px;margin:22px 0 8px}
 .riai .note{background:#f5f7f9;padding:8px 10px;border-radius:4px;margin-bottom:10px;color:#525c69}
 </style>
@@ -289,7 +290,7 @@ $box = 'riai-box-' . $purchaseId;
           $cn = $c && !empty($c['category_id']) ? ($r['categories'][$c['category_id']] ?? null) : null;
           if ($cn) $cats[$cn] = true;
       }
-      if ($cats): ?><div class="riai-cat"><?= $h(implode(', ', array_keys($cats))) ?></div><?php endif;
+      foreach (array_keys($cats) as $cn): ?><div><span class="riai-cat"><?= $h($cn) ?></span></div><?php endforeach;
   endif; ?></th>
   <?php endforeach; ?>
 </tr>
