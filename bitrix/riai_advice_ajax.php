@@ -252,7 +252,7 @@ $box = 'riai-box-' . $purchaseId;
 .riai .riai-sel{color:#2b8a3e}
 .riai .riai-small{font-size:12px}
 .riai .riai-analog{color:#a0662b}
-.riai .riai-cat{color:#a32d2d;font-size:14px;font-weight:600;margin-top:8px}
+.riai .riai-cat{color:#525c69;font-size:13px;font-weight:600;margin-top:6px}
 .riai h3{font-size:15px;margin:22px 0 8px}
 .riai .note{background:#f5f7f9;padding:8px 10px;border-radius:4px;margin-bottom:10px;color:#525c69}
 </style>
