@@ -35,9 +35,20 @@ _cache = {}  # (закупка, позиции, синхр.) -> (время, о�
 
 
 # ---------- данные ----------
+_local = threading.local()
+
+
+def rcon():
+    """Одно соединение на поток (без повторной проверки схемы на каждом вызове)."""
+    c = getattr(_local, "con", None)
+    if c is None:
+        c = _local.con = db.connect(threads=True)
+    return c
+
+
 def index():
     """Индекс строится при старте и перестраивается в фоне после каждой синхронизации."""
-    con = db.connect(threads=True)
+    con = rcon()
     last = db.get_meta(con, "last_sync")
     if _state["index"] is None:
         with _lock:
@@ -61,7 +72,7 @@ def resolve_types(names, allow_llm=True):
     """[как написано] → {нормализованное: путь типа}. Неизвестные — раскладывает моделью (если она настроена
     и allow_llm): только для позиций самой закупки; похожие из истории без типа доразметит ночная задача."""
     from .taxonomy import OTHER, classify_names, TREE
-    con = db.connect(threads=True)
+    con = rcon()
     keys = {norm(n): n for n in names if norm(n)}
     if not keys:
         return {}
@@ -85,7 +96,7 @@ def shares_word(a, b):
 
 def type_offers(idx, type_id, exclude_norms, purchase_id, exclude_pids, cap=300):
     """Предложения по всем позициям истории того же типа (аналоги), свежие сначала."""
-    con = db.connect(threads=True)
+    con = rcon()
     norms = [r[0] for r in con.execute("SELECT name FROM name_types WHERE type_id=?", (type_id,))]
     pids = []
     for n in norms:
@@ -99,16 +110,16 @@ def type_offers(idx, type_id, exclude_norms, purchase_id, exclude_pids, cap=300)
     return sorted(rows, key=lambda o: _sort_date(o["date_create"]), reverse=True)
 
 
-def category_name(cid):
-    """Название воронки закупок (сохраняет синхронизация из crm.category.list)."""
-    if cid is None:
-        return None
+def categories():
+    """Воронки закупок {id: название} (сохраняет синхронизация из crm.category.list)."""
     try:
-        con = db.connect(threads=True)
-        cats = json.loads(db.get_meta(con, "purchase_categories", "{}") or "{}")
-        return cats.get(str(cid))
+        return json.loads(db.get_meta(rcon(), "purchase_categories", "{}") or "{}")
     except Exception:
-        return None
+        return {}
+
+
+def category_name(cid):
+    return None if cid is None else categories().get(str(cid))
 
 
 def _offer(o, want=None):
@@ -358,7 +369,8 @@ def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=
             "sort": {"suppliers": "позиций этой закупки ↓, выбирали ↓, похожесть ↓, дата ↓",
                      "purchases": "совпавших позиций ↓, дата ↓"},
             "columns": columns, "columns_more": columns_more, "more_pool": more_pool,
-            "category": {"id": category_id, "name": category_name(category_id)}, "positions": out,
+            "category": {"id": category_id, "name": category_name(category_id)}, "categories": categories(),
+            "positions": out,
             "suppliers": sups[:max(30, len(allc))], "purchases": purs[:15],
             "timing": dict(timing, search=round(t_search, 2), analogs=round(t_analog, 2),
                            total=round(time.time() - t_start, 2))}
@@ -504,7 +516,7 @@ async def api_advice(request: Request):
     ck = (pid, k, ncol, cat, json.dumps(positions, sort_keys=True, ensure_ascii=False), _state["sync"])
     hit = _cache.get(ck)
     if hit and time.time() - hit[0] < CACHE_SEC and not body.get("refresh"):
-        return JSONResponse(hit[1])
+        return JSONResponse(dict(hit[1], timing=dict(hit[1].get("timing", {}), cached=True)))
     try:
         d = advise(pid, positions, k, max_columns=ncol, category_id=cat)
     except Exception as ex:

@@ -164,7 +164,10 @@ if (!empty($_GET['debug'])) {   // диагностика: что нашлось
 // воронка закупки («завод»): по ней сервер делит подсказки на левый и правый блоки
 $purchaseItem = Container::getInstance()->getFactory(RIAI_PURCHASE_TYPE)->getItem($purchaseId);
 $categoryId = $purchaseItem ? (int)$purchaseItem->getCategoryId() : null;
+$tPortal = microtime(true) - $_SERVER['REQUEST_TIME_FLOAT'];   // выборка позиций на портале
+$tApi = microtime(true);
 $r = RiaiAdvice::get($purchaseId, $positions, 8, !empty($_GET['refresh']), $categoryId ?: null);
+$tApi = microtime(true) - $tApi;
 if (empty($r['ok'])) {
     die('<div style="color:#a0662b">' . htmlspecialcharsbx($r['error'] ?? 'Ошибка') . '</div>');
 }
@@ -249,6 +252,7 @@ $box = 'riai-box-' . $purchaseId;
 .riai .riai-sel{color:#2b8a3e}
 .riai .riai-small{font-size:12px}
 .riai .riai-analog{color:#a0662b}
+.riai .riai-cat{color:#525c69;background:#eef2f5;border-radius:3px;display:inline-block;padding:0 6px;margin-top:2px}
 .riai h3{font-size:15px;margin:22px 0 8px}
 .riai .note{background:#f5f7f9;padding:8px 10px;border-radius:4px;margin-bottom:10px;color:#525c69}
 </style>
@@ -294,6 +298,9 @@ $box = 'riai-box-' . $purchaseId;
       <span class="<?= $isBest ? 'riai-best' : ($c['comparable'] ? '' : 'riai-muted') ?>"
             title="<?= $c['comparable'] ? '' : 'Другая единица — напрямую не сравнивать' ?>"><?= $priceHtml($c) ?></span><?= $c['selected'] ? ' <span class="riai-sel">✓</span>' : '' ?>
       <div class="riai-muted riai-small"><?= $h($c['date']) ?></div>
+      <?php if ($i >= $nMain && !empty($c['category_id']) && !empty($r['categories'][$c['category_id']])): ?>
+        <div class="riai-small riai-cat">воронка: <?= $h($r['categories'][$c['category_id']]) ?></div>
+      <?php endif; ?>
       <?php if (!empty($c['analog'])): ?><div class="riai-small riai-analog" title="Цена за другой товар того же типа">аналог: <?= $h($c['position']) ?></div><?php endif; ?>
     <?php endif; ?>
   </td>
@@ -377,4 +384,8 @@ $box = 'riai-box-' . $purchaseId;
 </table></div>
 <?php endif; ?>
 <?php endforeach; ?>
+<?php $tm = $r['timing'] ?? []; ?>
+<div class="riai-muted riai-small" style="margin-top:14px">Время: портал <?= number_format($tPortal, 1, ',', '') ?> с,
+  сервер подсказок <?= number_format($tApi, 1, ',', '') ?> с<?php if ($tm): ?>
+  (типы <?= $h($tm['types'] ?? '—') ?>, поиск <?= $h($tm['search'] ?? '—') ?>, аналоги <?= $h($tm['analogs'] ?? '—') ?>)<?php endif; ?><?= isset($tm['cached']) ? ' · из кэша' : '' ?></div>
 </div>
