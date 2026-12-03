@@ -161,7 +161,7 @@ def run(full=False, restart=False):
     con = db.connect()
     in_progress = db.get_meta(con, "full_in_progress")
     if restart or (full and not in_progress):
-        for k in ("offers", "positions", "requests"):
+        for k in ("offers", "positions", "requests", "purchases"):
             con.execute("DELETE FROM meta WHERE key IN (?,?)", (f"{k}_ts", f"{k}_cursor"))
         db.set_meta(con, "full_in_progress", 1)
         con.commit()
@@ -206,6 +206,27 @@ def run(full=False, restart=False):
             db.set_meta(con, "requests_ts", ts)
         con.commit()
 
+    # Закупки: только воронка (categoryId) — по ней делим подсказки на «свой завод» и «другие»
+    if ptype and not (db.get_meta(con, "full_in_progress") and db.get_meta(con, "purchases_ts")):
+        since = db.get_meta(con, "purchases_ts")
+        counts["purchases"] = stage(
+            con, b, "purchases", "Закупки", "crm.item.list",
+            {"entityTypeId": ptype, "order": {"id": "ASC"},
+             "select": ["id", "title", "categoryId", "updatedTime"]},
+            "filter", "id", lambda r: (r or {}).get("items", []), "purchases", 4,
+            lambda it: (int(it["id"]), it.get("title"), to_id(it.get("categoryId")), it.get("updatedTime")),
+            since, ">=updatedTime")
+        ts = con.execute("SELECT MAX(updated) FROM purchases").fetchone()[0]
+        if ts:
+            db.set_meta(con, "purchases_ts", ts)
+        try:
+            cats = (b.call("crm.category.list", {"entityTypeId": ptype}) or {}).get("categories", [])
+            db.set_meta(con, "purchase_categories",
+                        json.dumps({str(c["id"]): c.get("name") for c in cats}, ensure_ascii=False))
+        except B24Error as e:
+            print(f"  воронки закупок не получены: {e}")
+        con.commit()
+
     # Компании-поставщики: недостающие (при полной загрузке — все)
     q = "SELECT DISTINCT company_id FROM requests WHERE company_id>0"
     if not in_progress and not full:
@@ -222,7 +243,7 @@ def run(full=False, restart=False):
 
     con.execute("DELETE FROM meta WHERE key='full_in_progress'")
     stats = {t: con.execute(f"SELECT COUNT(*) FROM {t}").fetchone()[0]
-             for t in ("offers", "positions", "requests", "companies")}
+             for t in ("offers", "positions", "requests", "purchases", "companies")}
     db.set_meta(con, "last_sync", datetime.now().isoformat(timespec="seconds"))
     con.commit()
     print(f"Готово. В базе: {stats}. Получено сейчас: {counts}, компаний {len(need)}. Вызовов API: {b.calls}")

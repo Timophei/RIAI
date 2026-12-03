@@ -8,7 +8,7 @@
  *   \Bitrix\Main\Config\Option::set('main', 'riai_api_key', 'API_KEY из .env на сервере RIAI');
  *
  * Контракт:
- *   запрос:  {purchase_id, positions:[{id, name, qty, unit, weight?}], matches?:8, refresh?:false}
+ *   запрос:  {purchase_id, category_id?, positions:[{id, name, qty, unit, weight?}], matches?:8, refresh?:false}
  *            weight — «Вес за ед.» (кг), помогает пересчитать цену в ₽/кг
  *   ответ:   {ok, updated, purchase_id,
  *             positions:[{id, name, qty, unit, base_unit, status: found|asked|new,
@@ -28,7 +28,8 @@ use Bitrix\Main\Web\Json;
 
 class RiaiAdvice
 {
-    public static function get(int $purchaseId, array $positions, int $matches = 8, bool $refresh = false): array
+    public static function get(int $purchaseId, array $positions, int $matches = 8, bool $refresh = false,
+                               ?int $categoryId = null): array
     {
         if (!$positions) {
             return ['ok' => false, 'error' => 'В закупке нет позиций'];
@@ -46,6 +47,7 @@ class RiaiAdvice
             'positions'   => array_values($positions),
             'matches'     => $matches,
             'refresh'     => $refresh,
+            'category_id' => $categoryId,   // воронка закупки: слева — её история, справа — других воронок
         ]));
         if ($body === false || $http->getStatus() != 200) {
             return ['ok' => false, 'error' => 'Сервис подсказок недоступен (HTTP ' . $http->getStatus() . ')'];

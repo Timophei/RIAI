@@ -161,7 +161,10 @@ if (!empty($_GET['debug'])) {   // диагностика: что нашлось
     echo '</pre>';
     die();
 }
-$r = RiaiAdvice::get($purchaseId, $positions, 8, !empty($_GET['refresh']));
+// воронка закупки («завод»): по ней сервер делит подсказки на левый и правый блоки
+$purchaseItem = Container::getInstance()->getFactory(RIAI_PURCHASE_TYPE)->getItem($purchaseId);
+$categoryId = $purchaseItem ? (int)$purchaseItem->getCategoryId() : null;
+$r = RiaiAdvice::get($purchaseId, $positions, 8, !empty($_GET['refresh']), $categoryId ?: null);
 if (empty($r['ok'])) {
     die('<div style="color:#a0662b">' . htmlspecialcharsbx($r['error'] ?? 'Ошибка') . '</div>');
 }
@@ -195,19 +198,24 @@ $cols = [];
 foreach (array_slice($r['columns'] ?? [], 0, RIAI_COLUMNS) as $cid) {
     if (isset($byId[$cid])) $cols[] = $byId[$cid];
 }
-if (!$cols) $cols = array_slice($r['suppliers'], 0, RIAI_COLUMNS);
 $nMain = count($cols);
 // правый блок: другие поставщики той же позиции и аналоги (другой завод/марка)
 foreach (array_slice($r['columns_more'] ?? [], 0, RIAI_COLUMNS_MORE) as $cid) {
     if (isset($byId[$cid])) $cols[] = $byId[$cid];
 }
 $nMore = count($cols) - $nMain;
+$morePool = $r['more_pool'] ?? 'cells';
+// ячейка столбца: левый блок — история своей воронки, правый — других воронок
+$cellOf = fn($i, $s, $pid) => ($i < $nMain ? ($s['cells'][$pid] ?? null) : ($s[$morePool][$pid] ?? null));
+$catName = $r['category']['name'] ?? null;
+$titleMain = $catName ? 'История «' . $catName . '»' : 'Тот же товар — кто предлагал';
+$titleMore = $catName ? 'Другие воронки и аналоги' : 'Другие поставщики и аналоги';
 $sepCls = fn($i) => $i === $nMain ? ' riai-sep' : '';
 // лучшая цена в строке (считаем по обоим блокам) (за базовую единицу, только сопоставимые)
 $rowBest = [];
 foreach ($r['positions'] as $p) {
-    foreach ($cols as $s) {
-        $c = $s['cells'][$p['id']] ?? null;
+    foreach ($cols as $i => $s) {
+        $c = $cellOf($i, $s, $p['id']);
         if ($c && empty($c['analog']) && $c['comparable'] && $c['unit_price'] !== null
             && (!isset($rowBest[$p['id']]) || $c['unit_price'] < $rowBest[$p['id']])) {
             $rowBest[$p['id']] = $c['unit_price'];
@@ -255,6 +263,9 @@ $box = 'riai-box-' . $purchaseId;
   Цены — из прошлых предложений; <span class="riai-best">зелёным</span> — лучшая в строке, ✓ — предложение выбирали.</span>
 </div>
 
+<?php if (!$nMain && $nMore && $catName): ?>
+<div class="note">В воронке «<?= $h($catName) ?>» эти позиции раньше не запрашивали — ниже подсказки из других воронок.</div>
+<?php endif; ?>
 <?php if (!$cols): ?>
 <div class="note">По истории предложить некого — позиции закупки раньше не встречались.</div>
 <?php else: ?>
@@ -262,8 +273,8 @@ $box = 'riai-box-' . $purchaseId;
 <table class="riai-matrix">
 <tr>
   <th class="riai-fix1" rowspan="2">Позиция</th><th class="riai-fix2" rowspan="2">Кол-во</th>
-  <th class="riai-grp" colspan="<?= $nMain ?>">Тот же товар — кто предлагал</th>
-  <?php if ($nMore): ?><th class="riai-grp riai-grp2 riai-sep" colspan="<?= $nMore ?>">Другие поставщики и аналоги</th><?php endif; ?>
+  <?php if ($nMain): ?><th class="riai-grp" colspan="<?= $nMain ?>"><?= $h($titleMain) ?></th><?php endif; ?>
+  <?php if ($nMore): ?><th class="riai-grp riai-grp2 riai-sep" colspan="<?= $nMore ?>"><?= $h($titleMore) ?></th><?php endif; ?>
 </tr>
 <tr>
   <?php foreach ($cols as $i => $s): ?>
@@ -275,7 +286,7 @@ $box = 'riai-box-' . $purchaseId;
   <td class="riai-fix1"><?= $num[$p['id']] ?>. <?= $h($p['name']) ?>
     <?php if (!empty($p['type'])): ?><div class="riai-muted riai-small"><?= $h($p['type']) ?></div><?php endif; ?></td>
   <td class="riai-fix2"><?= $h($p['qty']) ?> <?= $h($p['unit']) ?></td>
-  <?php foreach ($cols as $i => $s): $c = $s['cells'][$p['id']] ?? null;
+  <?php foreach ($cols as $i => $s): $c = $cellOf($i, $s, $p['id']);
       $isBest = $c && empty($c['analog']) && $c['comparable'] && $c['unit_price'] !== null && isset($rowBest[$p['id']]) && $c['unit_price'] == $rowBest[$p['id']]; ?>
   <td class="c<?= $sepCls($i) ?>">
     <?php if (!$c): ?><span class="riai-muted riai-small" title="В истории нет запросов этому поставщику по этой позиции">не запрашивали</span>
@@ -295,7 +306,7 @@ $box = 'riai-box-' . $purchaseId;
   <td class="c riai-small<?= $sepCls($i) ?>"><?php
       $lines = [];
       foreach ($r['positions'] as $p) {
-          $c = $s['cells'][$p['id']] ?? null;
+          $c = $cellOf($i, $s, $p['id']);
           if (!$c) continue;
           $lines[] = '№' . $num[$p['id']] . ': ' . $reqLink($c) . '<br><span class="riai-muted">' . $h($c['date']) . ' · '
               . ($c['selected'] ? '<span class="riai-sel">выбран</span>' : 'не выбран')

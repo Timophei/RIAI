@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS requests(
   id INTEGER PRIMARY KEY, title TEXT, company_id INTEGER, purchase_id INTEGER,
   created TEXT, updated TEXT, stage TEXT, raw TEXT);
 CREATE TABLE IF NOT EXISTS companies(id INTEGER PRIMARY KEY, title TEXT);
+CREATE TABLE IF NOT EXISTS purchases(id INTEGER PRIMARY KEY, title TEXT, category_id INTEGER, updated TEXT);
 CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT);
 CREATE TABLE IF NOT EXISTS name_types(name TEXT PRIMARY KEY, type_id TEXT, model TEXT, ts TEXT);
 CREATE INDEX IF NOT EXISTS i_nt_type ON name_types(type_id);

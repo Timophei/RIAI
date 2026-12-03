@@ -99,6 +99,18 @@ def type_offers(idx, type_id, exclude_norms, purchase_id, exclude_pids, cap=300)
     return sorted(rows, key=lambda o: _sort_date(o["date_create"]), reverse=True)
 
 
+def category_name(cid):
+    """Название воронки закупок (сохраняет синхронизация из crm.category.list)."""
+    if cid is None:
+        return None
+    try:
+        con = db.connect(threads=True)
+        cats = json.loads(db.get_meta(con, "purchase_categories", "{}") or "{}")
+        return cats.get(str(cid))
+    except Exception:
+        return None
+
+
 def _offer(o, want=None):
     """Предложение из истории со всеми ID, по которым портал строит ссылки.
     unit — единица той позиции; unit_price — цена за базовую единицу (кг, л, м…), если её можно вычислить;
@@ -108,17 +120,20 @@ def _offer(o, want=None):
     return {"offer_id": o["id"], "position_id": o["position_id"], "position": o["name"],
             "company_id": o["company_id"], "company": o["company"],
             "request_id": o["request_id"], "request_title": o.get("request_title"),
-            "purchase_id": o["purchase_id"],
+            "purchase_id": o["purchase_id"], "category_id": o.get("category_id"),
             "price": price, "unit": o.get("unit"),
             "unit_price": round(up, 2) if up is not None else None, "base_unit": label(base),
             "comparable": bool(want and base == want), "analog": False,
             "selected": bool(o["selected"]), "date": (o["date_create"] or "")[:10]}
 
 
-def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=8):
+def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=8, category_id=None):
     """positions: [{"id", "name", "qty"?, "unit"?}] — позиции текущей закупки (передаёт портал).
     Для каждой: похожие позиции из истории и все их предложения; последняя выбранная; лучшая цена.
-    Предложения текущей закупки и сами переданные позиции из истории исключаются."""
+    Предложения текущей закупки и сами переданные позиции из истории исключаются.
+    category_id — воронка («завод») текущей закупки: предложения из закупок той же воронки идут в
+    левый блок матрицы (cells), из других воронок — в правый (cells_other)."""
+    own = (lambda o: True) if category_id is None else (lambda o: o.get("category_id") == category_id)
     t_start = time.time()
     idx = index()
     pids = set()
@@ -165,7 +180,7 @@ def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=
                         d = by_sup.setdefault(o["company_id"], {
                             "company_id": o["company_id"], "company": o["company"], "position_ids": [],
                             "offers": 0, "wins": 0, "relevance": 0.0, "last": None, "purchase_ids": [],
-                            "best_count": 0, "priced_count": 0, "cells": {}, "_best": {}, "_rel": {}})
+                            "best_count": 0, "priced_count": 0, "cells": {}, "cells_other": {}, "_best": {}, "_rel": {}})
                     d["priced_count"] += 1
                     d["best_count"] += 1 if o["price"] == low else 0
             for o in h["offers"]:
@@ -175,7 +190,7 @@ def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=
                     d = by_sup.setdefault(o["company_id"], {
                         "company_id": o["company_id"], "company": o["company"], "position_ids": [],
                         "offers": 0, "wins": 0, "relevance": 0.0, "last": None, "purchase_ids": [],
-                        "best_count": 0, "priced_count": 0, "cells": {}, "_best": {}, "_rel": {}})
+                        "best_count": 0, "priced_count": 0, "cells": {}, "cells_other": {}, "_best": {}, "_rel": {}})
                     if pid_cur not in d["position_ids"]:
                         d["position_ids"].append(pid_cur)
                     d["offers"] += 1
@@ -188,10 +203,13 @@ def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=
                             (_sort_date(d["last"]["date"]), d["last"]["price"] is not None):
                         d["last"] = of
                     # ячейка матрицы: самое свежее предложение с ценой, сопоставимое — в приоритете
-                    cell = d["cells"].get(str(pid_cur))
+                    pool = d["cells"] if own(o) else d["cells_other"]
+                    cell = pool.get(str(pid_cur))
+                    if cell is not None and cell["analog"]:
+                        cell = None
                     rank = (of["price"] is not None, of["comparable"], _sort_date(of["date"]))
                     if cell is None or rank > (cell["price"] is not None, cell["comparable"], _sort_date(cell["date"])):
-                        d["cells"][str(pid_cur)] = of
+                        pool[str(pid_cur)] = of
                     if of["comparable"] and of["unit_price"] is not None:
                         cur = d["_best"].get(pid_cur)
                         if cur is None or of["unit_price"] < cur:
@@ -237,11 +255,12 @@ def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=
                 d = by_sup.setdefault(o["company_id"], {
                     "company_id": o["company_id"], "company": o["company"], "position_ids": [],
                     "offers": 0, "wins": 0, "relevance": 0.0, "last": None, "purchase_ids": [],
-                    "best_count": 0, "priced_count": 0, "cells": {}, "_best": {}, "_rel": {}})
-                cell = d["cells"].get(str(pid_cur))
+                    "best_count": 0, "priced_count": 0, "cells": {}, "cells_other": {}, "_best": {}, "_rel": {}})
+                pool = d["cells"] if own(o) else d["cells_other"]
+                cell = pool.get(str(pid_cur))
                 if cell is None or (cell["analog"] and (of["price"] is not None, _sort_date(of["date"])) >
                                     (cell["price"] is not None, _sort_date(cell["date"]))):
-                    d["cells"][str(pid_cur)] = of
+                    pool[str(pid_cur)] = of
                     if pid_cur not in d["position_ids"]:
                         d["position_ids"].append(pid_cur)
                     if d["last"] is None:
@@ -285,42 +304,47 @@ def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=
                              tuple(-int(x or 0) for x in _sort_date(d["last_date"]))))
     # Столбцы матрицы: у каждой позиции — свои лучшие 3 поставщика (кого выбирали, с ценой, свежее),
     # чтобы позиция не оставалась пустой из-за того, что столбцы заняли поставщики других позиций
-    pick, ranked = {}, []
-    for p in positions:
-        key = str(p.get("id"))
-        cand = [d for d in sups if key in d["cells"]]
-        cand.sort(key=lambda d: (not d["cells"][key]["analog"], d["cells"][key]["selected"],
-                                 d["cells"][key]["price"] is not None and d["cells"][key]["comparable"],
-                                 _sort_date(d["cells"][key]["date"]), d["wins"]), reverse=True)
-        ranked.append(cand[:per_position])
+    def ranked(pool):
+        """Для каждой позиции — поставщики с ячейкой в этом блоке, лучшие первыми."""
+        out = []
+        for p in positions:
+            key = str(p.get("id"))
+            cand = [d for d in sups if key in d[pool]]
+            cand.sort(key=lambda d: (not d[pool][key]["analog"], d[pool][key]["selected"],
+                                     d[pool][key]["price"] is not None and d[pool][key]["comparable"],
+                                     _sort_date(d[pool][key]["date"]), d["wins"]), reverse=True)
+            out.append(cand)
+        return out
+
+    def round_robin(lists, per, limit, skip=()):
+        """По кругу: лучший у каждой позиции, затем вторые… — чтобы ни одна позиция не осталась пустой."""
+        cols = []
+        for rank in range(per):
+            for cand in lists:
+                if rank < len(cand):
+                    cid = cand[rank]["company_id"]
+                    if cid not in cols and cid not in skip and len(cols) < limit:
+                        cols.append(cid)
+        return cols
+
+    order = {d["company_id"]: i for i, d in enumerate(sups)}
+    main = ranked("cells")
+    pick = {}
+    for p, cand in zip(positions, main):
         for d in cand[:per_position]:
             pick.setdefault(d["company_id"], []).append(p.get("id"))
-    order = {d["company_id"]: i for i, d in enumerate(sups)}
-    columns = []   # по кругу: лучший у каждой позиции, затем вторые, затем третьи
-    for rank in range(per_position):
-        for cand in ranked:
-            if rank < len(cand) and cand[rank]["company_id"] not in columns and len(columns) < max_columns:
-                columns.append(cand[rank]["company_id"])
-    # Правый блок «другой завод и аналоги»: следующие по рангу у каждой позиции (4-й, 5-й… поставщик
-    # той же позиции или аналог), не попавшие в основной блок
-    full = []
-    for p in positions:
-        key = str(p.get("id"))
-        cand = [d for d in sups if key in d["cells"]]
-        cand.sort(key=lambda d: (not d["cells"][key]["analog"], d["cells"][key]["selected"],
-                                 d["cells"][key]["price"] is not None and d["cells"][key]["comparable"],
-                                 _sort_date(d["cells"][key]["date"]), d["wins"]), reverse=True)
-        full.append(cand)
-    columns_more = []
-    for rank in range(max(len(c) for c in full) if full else 0):
-        for cand in full:
-            if rank < len(cand):
-                cid = cand[rank]["company_id"]
-                if cid not in columns and cid not in columns_more and len(columns_more) < max_more:
-                    columns_more.append(cid)
+    columns = round_robin(main, per_position, max_columns)
+    if category_id is None:
+        # воронка неизвестна — справа просто следующие по рангу поставщики и аналоги
+        more_pool = "cells"
+        columns_more = round_robin(main, max((len(c) for c in main), default=0), max_more, skip=columns)
+    else:
+        # справа — предложения из закупок других воронок (других «заводов») и их аналоги
+        more_pool = "cells_other"
+        columns_more = round_robin(ranked("cells_other"), per_position, max_more)
     for d in sups:
         d["top_for"] = pick.get(d["company_id"], [])
-    allc = columns + columns_more
+    allc = list(dict.fromkeys(columns + columns_more))
     sups.sort(key=lambda d: allc.index(d["company_id"]) if d["company_id"] in allc else len(allc) + order[d["company_id"]])
 
     # Прошлые закупки: больше совпавших позиций → свежее
@@ -333,7 +357,8 @@ def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=
             "updated": (_state["sync"] or "")[:16].replace("T", " "),
             "sort": {"suppliers": "позиций этой закупки ↓, выбирали ↓, похожесть ↓, дата ↓",
                      "purchases": "совпавших позиций ↓, дата ↓"},
-            "columns": columns, "columns_more": columns_more, "positions": out,
+            "columns": columns, "columns_more": columns_more, "more_pool": more_pool,
+            "category": {"id": category_id, "name": category_name(category_id)}, "positions": out,
             "suppliers": sups[:max(30, len(allc))], "purchases": purs[:15],
             "timing": dict(timing, search=round(t_search, 2), analogs=round(t_analog, 2),
                            total=round(time.time() - t_start, 2))}
@@ -472,12 +497,16 @@ async def api_advice(request: Request):
                             status_code=400)
     k = max(1, min(int(body.get("matches") or 8), 20))
     ncol = max(1, min(int(body.get("columns") or 8), 15))
-    ck = (pid, k, ncol, json.dumps(positions, sort_keys=True, ensure_ascii=False), _state["sync"])
+    try:
+        cat = int(body["category_id"]) if body.get("category_id") not in (None, "") else None
+    except (TypeError, ValueError):
+        cat = None
+    ck = (pid, k, ncol, cat, json.dumps(positions, sort_keys=True, ensure_ascii=False), _state["sync"])
     hit = _cache.get(ck)
     if hit and time.time() - hit[0] < CACHE_SEC and not body.get("refresh"):
         return JSONResponse(hit[1])
     try:
-        d = advise(pid, positions, k, max_columns=ncol)
+        d = advise(pid, positions, k, max_columns=ncol, category_id=cat)
     except Exception as ex:
         return JSONResponse({"ok": False, "error": f"{type(ex).__name__}: {ex}"}, status_code=500)
     if len(_cache) > 500:
