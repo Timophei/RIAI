@@ -115,7 +115,7 @@ def _offer(o, want=None):
             "selected": bool(o["selected"]), "date": (o["date_create"] or "")[:10]}
 
 
-def advise(purchase_id, positions, k=8, max_columns=8, per_position=3):
+def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=8):
     """positions: [{"id", "name", "qty"?, "unit"?}] — позиции текущей закупки (передаёт портал).
     Для каждой: похожие позиции из истории и все их предложения; последняя выбранная; лучшая цена.
     Предложения текущей закупки и сами переданные позиции из истории исключаются."""
@@ -301,10 +301,27 @@ def advise(purchase_id, positions, k=8, max_columns=8, per_position=3):
         for cand in ranked:
             if rank < len(cand) and cand[rank]["company_id"] not in columns and len(columns) < max_columns:
                 columns.append(cand[rank]["company_id"])
+    # Правый блок «другой завод и аналоги»: следующие по рангу у каждой позиции (4-й, 5-й… поставщик
+    # той же позиции или аналог), не попавшие в основной блок
+    full = []
+    for p in positions:
+        key = str(p.get("id"))
+        cand = [d for d in sups if key in d["cells"]]
+        cand.sort(key=lambda d: (not d["cells"][key]["analog"], d["cells"][key]["selected"],
+                                 d["cells"][key]["price"] is not None and d["cells"][key]["comparable"],
+                                 _sort_date(d["cells"][key]["date"]), d["wins"]), reverse=True)
+        full.append(cand)
+    columns_more = []
+    for rank in range(max(len(c) for c in full) if full else 0):
+        for cand in full:
+            if rank < len(cand):
+                cid = cand[rank]["company_id"]
+                if cid not in columns and cid not in columns_more and len(columns_more) < max_more:
+                    columns_more.append(cid)
     for d in sups:
         d["top_for"] = pick.get(d["company_id"], [])
-    sups = [d for d in sups if d["company_id"] in set(columns)] + [d for d in sups if d["company_id"] not in set(columns)]
-    sups.sort(key=lambda d: columns.index(d["company_id"]) if d["company_id"] in columns else len(columns) + order[d["company_id"]])
+    allc = columns + columns_more
+    sups.sort(key=lambda d: allc.index(d["company_id"]) if d["company_id"] in allc else len(allc) + order[d["company_id"]])
 
     # Прошлые закупки: больше совпавших позиций → свежее
     purs = []
@@ -316,7 +333,8 @@ def advise(purchase_id, positions, k=8, max_columns=8, per_position=3):
             "updated": (_state["sync"] or "")[:16].replace("T", " "),
             "sort": {"suppliers": "позиций этой закупки ↓, выбирали ↓, похожесть ↓, дата ↓",
                      "purchases": "совпавших позиций ↓, дата ↓"},
-            "columns": columns, "positions": out, "suppliers": sups[:30], "purchases": purs[:15],
+            "columns": columns, "columns_more": columns_more, "positions": out,
+            "suppliers": sups[:max(30, len(allc))], "purchases": purs[:15],
             "timing": dict(timing, search=round(t_search, 2), analogs=round(t_analog, 2),
                            total=round(time.time() - t_start, 2))}
 

@@ -14,6 +14,7 @@ use Bitrix\Main\Loader;
 const RIAI_PURCHASE_TYPE = 132;   // Закупки
 const RIAI_REQUEST_TYPE  = 183;   // Запрос поставщику
 const RIAI_COLUMNS       = 8;     // сколько поставщиков показывать столбцами в матрице (сервер отдаёт до 8)
+const RIAI_COLUMNS_MORE  = 6;     // правый блок «другие поставщики и аналоги»
 // Создавать ли вместе с запросом «Позиции предложения» (список 20) с пустой ценой по всем позициям закупки.
 // Включите, если сейчас их заводят вручную; не включайте, если их уже создаёт бизнес-процесс.
 const RIAI_CREATE_OFFER_ROWS = false;
@@ -195,7 +196,14 @@ foreach (array_slice($r['columns'] ?? [], 0, RIAI_COLUMNS) as $cid) {
     if (isset($byId[$cid])) $cols[] = $byId[$cid];
 }
 if (!$cols) $cols = array_slice($r['suppliers'], 0, RIAI_COLUMNS);
-// лучшая цена в строке (за базовую единицу, только сопоставимые)
+$nMain = count($cols);
+// правый блок: другие поставщики той же позиции и аналоги (другой завод/марка)
+foreach (array_slice($r['columns_more'] ?? [], 0, RIAI_COLUMNS_MORE) as $cid) {
+    if (isset($byId[$cid])) $cols[] = $byId[$cid];
+}
+$nMore = count($cols) - $nMain;
+$sepCls = fn($i) => $i === $nMain ? ' riai-sep' : '';
+// лучшая цена в строке (считаем по обоим блокам) (за базовую единицу, только сопоставимые)
 $rowBest = [];
 foreach ($r['positions'] as $p) {
     foreach ($cols as $s) {
@@ -224,6 +232,9 @@ $box = 'riai-box-' . $purchaseId;
   box-shadow:4px 0 6px -4px rgba(0,0,0,.15)}
 .riai .riai-matrix th.riai-fix1,.riai .riai-matrix th.riai-fix2{background:#f5f7f9;z-index:3}
 .riai .riai-hist{overflow-x:auto;max-width:100%}
+.riai .riai-matrix .riai-sep{border-left:3px solid #9aa5b1}
+.riai .riai-matrix th.riai-grp{text-align:center;font-weight:600;color:#525c69;background:#eef2f5}
+.riai .riai-matrix th.riai-grp2{background:#fbf6ef;color:#a0662b}
 .riai .riai-matrix tr.sep td{background:#fafbfc}
 .riai .riai-muted{color:#80868e}
 .riai .riai-best{color:#2b8a3e;font-weight:700}
@@ -250,9 +261,13 @@ $box = 'riai-box-' . $purchaseId;
 <div class="riai-scroll">
 <table class="riai-matrix">
 <tr>
-  <th class="riai-fix1">Позиция</th><th class="riai-fix2">Кол-во</th>
-  <?php foreach ($cols as $s): ?>
-  <th class="c"><a href="<?= $lnkCompany($s['company_id']) ?>" target="_blank"><?= $h($s['company']) ?></a></th>
+  <th class="riai-fix1" rowspan="2">Позиция</th><th class="riai-fix2" rowspan="2">Кол-во</th>
+  <th class="riai-grp" colspan="<?= $nMain ?>">Тот же товар — кто предлагал</th>
+  <?php if ($nMore): ?><th class="riai-grp riai-grp2 riai-sep" colspan="<?= $nMore ?>">Другие поставщики и аналоги</th><?php endif; ?>
+</tr>
+<tr>
+  <?php foreach ($cols as $i => $s): ?>
+  <th class="c<?= $sepCls($i) ?>"><a href="<?= $lnkCompany($s['company_id']) ?>" target="_blank"><?= $h($s['company']) ?></a></th>
   <?php endforeach; ?>
 </tr>
 <?php foreach ($r['positions'] as $p): ?>
@@ -260,9 +275,9 @@ $box = 'riai-box-' . $purchaseId;
   <td class="riai-fix1"><?= $num[$p['id']] ?>. <?= $h($p['name']) ?>
     <?php if (!empty($p['type'])): ?><div class="riai-muted riai-small"><?= $h($p['type']) ?></div><?php endif; ?></td>
   <td class="riai-fix2"><?= $h($p['qty']) ?> <?= $h($p['unit']) ?></td>
-  <?php foreach ($cols as $s): $c = $s['cells'][$p['id']] ?? null;
+  <?php foreach ($cols as $i => $s): $c = $s['cells'][$p['id']] ?? null;
       $isBest = $c && empty($c['analog']) && $c['comparable'] && $c['unit_price'] !== null && isset($rowBest[$p['id']]) && $c['unit_price'] == $rowBest[$p['id']]; ?>
-  <td class="c">
+  <td class="c<?= $sepCls($i) ?>">
     <?php if (!$c): ?><span class="riai-muted riai-small" title="В истории нет запросов этому поставщику по этой позиции">не запрашивали</span>
     <?php else: ?>
       <span class="<?= $isBest ? 'riai-best' : ($c['comparable'] ? '' : 'riai-muted') ?>"
@@ -276,8 +291,8 @@ $box = 'riai-box-' . $purchaseId;
 <?php endforeach; ?>
 <tr>
   <td class="riai-fix1">Где была эта цена</td><td class="riai-fix2"></td>
-  <?php foreach ($cols as $s): ?>
-  <td class="c riai-small"><?php
+  <?php foreach ($cols as $i => $s): ?>
+  <td class="c riai-small<?= $sepCls($i) ?>"><?php
       $lines = [];
       foreach ($r['positions'] as $p) {
           $c = $s['cells'][$p['id']] ?? null;
@@ -293,8 +308,8 @@ $box = 'riai-box-' . $purchaseId;
 </tr>
 <tr>
   <td class="riai-fix1">Надёжность</td><td class="riai-fix2"></td>
-  <?php foreach ($cols as $s): ?>
-  <td class="c riai-small">
+  <?php foreach ($cols as $i => $s): ?>
+  <td class="c riai-small<?= $sepCls($i) ?>">
     Брали: <b><?= (int)$s['wins'] ?></b> из <?= (int)$s['offers'] ?> предложений<br>
     Лучшая цена: <b><?= (int)$s['best_count'] ?></b> из <?= (int)$s['priced_count'] ?> конкурсов
   </td>
@@ -302,8 +317,8 @@ $box = 'riai-box-' . $purchaseId;
 </tr>
 <tr>
   <td class="riai-fix1"></td><td class="riai-fix2"></td>
-  <?php foreach ($cols as $s): $ex = $existing[(int)$s['company_id']] ?? null; ?>
-  <td class="c">
+  <?php foreach ($cols as $i => $s): $ex = $existing[(int)$s['company_id']] ?? null; ?>
+  <td class="c<?= $sepCls($i) ?>">
     <?php if ($ex): ?>
       <button type="button" class="ui-btn ui-btn-xs ui-btn-light" disabled>Запрос создан</button>
       <div class="riai-small"><a href="<?= $lnkRequest($ex['id']) ?>" target="_blank"><?= $h($ex['title'] ?: 'Запрос ' . $ex['id']) ?></a></div>
@@ -326,36 +341,15 @@ $box = 'riai-box-' . $purchaseId;
 </tr>
 </table>
 </div>
-<?php if (count($r['suppliers']) > RIAI_COLUMNS): ?>
-<div class="riai-muted riai-small" style="margin-top:4px">Ещё поставщиков в истории: <?= count($r['suppliers']) - RIAI_COLUMNS ?> — см. таблицы ниже.</div>
+<?php if (count($r['suppliers']) > count($cols)): ?>
+<div class="riai-muted riai-small" style="margin-top:4px">Ещё поставщиков в истории: <?= count($r['suppliers']) - count($cols) ?> — см. аналоги ниже.</div>
 <?php endif; ?>
 <?php endif; ?>
 
-<?php foreach ($r['positions'] as $p):
-    $rows = [];
-    foreach ($p['matches'] as $m) foreach ($m['offers'] as $o) $rows[] = $o + ['hist' => $m['name'], 'hist_qty' => $m['qty'], 'hist_unit' => $m['unit']];
-    usort($rows, fn($a, $b) => strcmp(implode('', array_reverse(explode('.', $b['date']))), implode('', array_reverse(explode('.', $a['date'])))));
-?>
+<?php foreach ($r['positions'] as $p): ?>
 <h3><?= $num[$p['id']] ?>. <?= $h($p['name']) ?> <span class="riai-muted">— <?= $h($p['qty']) ?> <?= $h($p['unit']) ?></span></h3>
 <?php if (!empty($p['type'])): ?><div class="riai-muted riai-small" style="margin:-4px 0 6px">Тип: <?= $h($p['type']) ?></div><?php endif; ?>
-<?php if (!$rows): ?>
-<div class="note">Раньше не закупали.</div>
-<?php else: ?>
-<div class="riai-hist"><table>
-<tr><th>Дата</th><th>Поставщик</th><th>Цена</th><th>Выбран</th><th>Запрос</th><th>Закупка</th><th>Как называлась позиция</th></tr>
-<?php foreach (array_slice($rows, 0, 40) as $o): ?>
-<tr>
-  <td><?= $h($o['date']) ?></td>
-  <td><?= $o['company_id'] ? '<a href="' . $lnkCompany($o['company_id']) . '" target="_blank">' . $h($o['company']) . '</a>' : $h($o['company'] ?: '—') ?></td>
-  <td class="<?= $o['comparable'] ? '' : 'riai-muted' ?>"><?= $priceHtml($o) ?></td>
-  <td><?= $o['selected'] ? '<span class="riai-sel">✓ выбран</span>' : '<span class="riai-muted">нет</span>' ?></td>
-  <td><?= $reqLink($o) ?></td>
-  <td><?= $o['purchase_id'] ? '<a href="' . $lnkPurchase($o['purchase_id']) . '" target="_blank">' . (int)$o['purchase_id'] . '</a>' : '—' ?></td>
-  <td class="riai-muted"><?= $h($o['hist']) ?> (<?= $h($o['hist_qty']) ?> <?= $h($o['hist_unit']) ?>)</td>
-</tr>
-<?php endforeach; ?>
-</table></div>
-<?php endif; ?>
+<?php if (empty($p['type_suppliers'])): ?><div class="note">Аналогов того же типа в истории нет.</div><?php endif; ?>
 <?php if (!empty($p['type_suppliers'])): ?>
 <div style="margin:10px 0 4px"><b>Аналоги того же типа</b> <span class="riai-muted riai-small">— кто возил другие марки/модели «<?= $h(array_slice(explode(' › ', $p['type']), -1)[0]) ?>»</span></div>
 <div class="riai-hist"><table>
