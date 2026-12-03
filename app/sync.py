@@ -73,7 +73,13 @@ def is_yes(s):
 
 
 def parse_dt(s):
-    for fmt in ("%d.%m.%Y %H:%M:%S", "%d.%m.%Y"):
+    s = str(s or "").strip()
+    if "T" in s[:11]:   # ISO: 2026-11-18T15:46:56+08:00
+        try:
+            return datetime.fromisoformat(s).replace(tzinfo=None)
+        except ValueError:
+            pass
+    for fmt in ("%d.%m.%Y %H:%M:%S", "%d.%m.%Y", "%Y-%m-%d %H:%M:%S", "%Y-%m-%d"):
         try:
             return datetime.strptime(str(s), fmt)
         except (ValueError, TypeError):
@@ -156,6 +162,7 @@ def stage(con, b, name, label, method, params, filter_param, id_field, extract, 
 
 
 def run(full=False, restart=False):
+    started = datetime.now()
     cfg = load_cfg()
     b = B24()
     con = db.connect()
@@ -184,11 +191,14 @@ def run(full=False, restart=False):
         if db.get_meta(con, "full_in_progress") and db.get_meta(con, f"{name}_ts"):
             continue  # этот этап полной загрузки уже завершён
         since = db.get_meta(con, f"{name}_ts")
+        if since in ("None", ""):
+            since = None
         counts[name] = stage(con, b, name, label, "lists.element.get", list_params(iblock, meta),
                              "FILTER", "ID", lambda r: r, table, ncols, row, since, ">=TIMESTAMP_X")
         ts = max_ts(({"t": r[0]} for r in con.execute(f"SELECT ts FROM {table}")), "t")
-        if ts:
-            db.set_meta(con, f"{name}_ts", ts)
+        d = parse_dt(ts)
+        # фильтр списков понимает «ДД.ММ.ГГГГ ЧЧ:ММ:СС»; если отметки времени нет — время начала этой выгрузки
+        db.set_meta(con, f"{name}_ts", (d or started).strftime("%d.%m.%Y %H:%M:%S"))
         con.commit()
 
     ptype = cfg.get("purchase_entity_type_id")
