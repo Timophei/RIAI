@@ -581,3 +581,36 @@ def show_other(n=80):
 
 if __name__ == "__main__":
     classify(reset="--reset" in sys.argv)
+
+
+def recheck(part, yes=False, workers=4):
+    """Разметить заново названия одного типа (по части пути), например после того как в дерево добавили
+    нужный тип: «Круги отрезные» → арматура уйдёт в свой тип. Что не удалось — вернётся как было."""
+    con = db.connect()
+    load_tree()
+    rows = con.execute("SELECT name, type_id FROM name_types WHERE type_id LIKE ?", (f"%{part}%",)).fetchall()
+    types = sorted({r[1] for r in rows})
+    print(f"Типов: {len(types)} ({'; '.join(types[:5])}{' …' if len(types) > 5 else ''}), названий: {len(rows)}")
+    if not rows:
+        return
+    if len(rows) > 2000 and not yes:
+        print("Больше 2000 названий — уточните тип или добавьте --yes")
+        return
+    old = {r[0]: r[1] for r in rows}
+    names = history_names(con)
+    todo = [(n, names.get(n, (n, 0))[0]) for n in old]
+    con.executemany("DELETE FROM name_types WHERE name=?", [(n,) for n in old])
+    con.commit()
+    got = {}
+    try:
+        got = classify_names(todo, con, workers=workers, size=40,
+                             progress=lambda d, t: print(f"\r  пачек: {d}/{t}", end="", flush=True))
+    finally:
+        print()
+        con.executemany("INSERT OR IGNORE INTO name_types VALUES(?,?,?,?)",
+                        [(n, t, "", "") for n, t in old.items() if n not in got])
+        con.commit()
+    moved = [(n, old[n], t) for n, t in got.items() if t != old[n]]
+    print(f"Переразмечено {len(got)}, сменили тип {len(moved)}:")
+    for n, a, b in moved[:40]:
+        print(f"  {n[:60]}  →  {b}")

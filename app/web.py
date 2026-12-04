@@ -87,6 +87,15 @@ def resolve_types(names, allow_llm=True):
     return {k: v for k, v in got.items() if v and v != OTHER}
 
 
+def kind_clash(want, got):
+    """Штуки против веса/длины/объёма — разные сущности, даже если тип совпал по ошибке разметки:
+    круг отрезной (шт.) и круг ф16 А240 (т) — не аналоги."""
+    if not want or not got:
+        return False
+    piece_w, piece_g = want.startswith("pack:"), got.startswith("pack:")
+    return piece_w != piece_g
+
+
 def shares_word(a, b):
     """Совпадает ли главное слово (первое существительное) по началу: «Термопаста …»≈«Термопасты …», «Лампа»≈«Лампочки»,
     но «Патрон …» ≠ «лампочки … цоколь Е27»."""
@@ -248,6 +257,8 @@ def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=
             seen = {norm(h["name"]) for h in hits} | {norm(p.get("name") or "")}
             for o in type_offers(idx, qtype, seen, purchase_id, pids):
                 if not o["company_id"]:
+                    continue
+                if kind_clash(want, basis(o["name"], o.get("unit"), o.get("weight"))[0]):
                     continue
                 of = dict(_offer(o, want), analog=True)
                 t = type_sup.setdefault(o["company_id"], {"company_id": o["company_id"], "company": o["company"],

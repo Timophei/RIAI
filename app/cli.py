@@ -12,6 +12,7 @@
   taxonomy-classify [--reset] [--retry-other] [--limit N] [--yes] — разложить названия истории по дереву
                       (больше 2000 названий — только с --yes)
                       (--retry-other — повторить только «Не определено»)
+  taxonomy-recheck "часть типа" [--yes] — разметить заново названия одного типа (например «Круги отрезные»)
   taxonomy-other [N] — показать самые частые названия, не подошедшие ни к одному типу
 """
 import sys
@@ -60,6 +61,14 @@ def main():
         LOCKS.append(single("taxonomy"))
         from .taxonomy import fix
         fix()
+    elif cmd == "taxonomy-recheck":
+        from .lock import single
+        LOCKS.append(single("taxonomy"))
+        from .taxonomy import recheck
+        args = [a for a in rest if not a.startswith("--")]
+        if not args:
+            raise SystemExit('Укажите тип: taxonomy-recheck "Круги отрезные"')
+        recheck(args[0], yes="--yes" in rest)
     elif cmd == "taxonomy-classify":
         from .lock import single
         LOCKS.append(single("taxonomy"))
