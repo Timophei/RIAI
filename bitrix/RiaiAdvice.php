@@ -29,7 +29,7 @@ use Bitrix\Main\Web\Json;
 class RiaiAdvice
 {
     public static function get(int $purchaseId, array $positions, int $matches = 8, bool $refresh = false,
-                               ?int $categoryId = null): array
+                               ?int $categoryId = null, array $extra = []): array
     {
         if (!$positions) {
             return ['ok' => false, 'error' => 'В закупке нет позиций'];
@@ -42,7 +42,7 @@ class RiaiAdvice
         $http = new HttpClient(['socketTimeout' => 10, 'streamTimeout' => 90]);
         $http->setHeader('Content-Type', 'application/json');
         $http->setHeader('X-Api-Key', $key);
-        $body = $http->post($url, Json::encode([
+        $body = $http->post($url, Json::encode($extra + [
             'purchase_id' => $purchaseId,
             'positions'   => array_values($positions),
             'matches'     => $matches,

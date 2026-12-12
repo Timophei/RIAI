@@ -166,7 +166,8 @@ $purchaseItem = Container::getInstance()->getFactory(RIAI_PURCHASE_TYPE)->getIte
 $categoryId = $purchaseItem ? (int)$purchaseItem->getCategoryId() : null;
 $tPortal = microtime(true) - $_SERVER['REQUEST_TIME_FLOAT'];   // выборка позиций на портале
 $tApi = microtime(true);
-$r = RiaiAdvice::get($purchaseId, $positions, 8, !empty($_GET['refresh']), $categoryId ?: null);
+$r = RiaiAdvice::get($purchaseId, $positions, 8, !empty($_GET['refresh']), $categoryId ?: null,
+    ['user' => ['id' => (int)$USER->GetID(), 'name' => trim($USER->GetFullName()) ?: $USER->GetLogin()]]);
 $tApi = microtime(true) - $tApi;
 if (empty($r['ok'])) {
     die('<div style="color:#a0662b">' . htmlspecialcharsbx($r['error'] ?? 'Ошибка') . '</div>');
@@ -232,7 +233,27 @@ $box = 'riai-box-' . $purchaseId;
 .riai table{border-collapse:collapse;background:#fff;width:100%}
 .riai th,.riai td{border:1px solid #e1e5ea;padding:6px 8px;vertical-align:top;text-align:left}
 .riai th{background:#f5f7f9;font-weight:600;color:#525c69}
-.riai .riai-scroll{overflow-x:auto;max-width:100%;border:1px solid #e1e5ea}
+.riai .riai-wrap{position:relative;margin-top:26px}
+.riai .riai-scroll{overflow-x:auto;max-width:100%;border:1px solid #e1e5ea;scroll-behavior:smooth;scrollbar-width:thin}
+.riai .riai-scroll::-webkit-scrollbar{height:8px}.riai .riai-scroll::-webkit-scrollbar-thumb{background:#c9ced6;border-radius:4px}
+.riai .riai-fade{position:absolute;top:1px;bottom:1px;width:60px;pointer-events:none;transition:opacity .2s;z-index:4}
+.riai .riai-fade.r{right:1px;background:linear-gradient(to right,rgba(255,255,255,0),#fff)}
+.riai .riai-fade.l{left:341px;background:linear-gradient(to left,rgba(255,255,255,0),#fff);opacity:0}
+.riai .riai-arr{position:absolute;top:120px;width:38px;height:38px;border-radius:50%;border:1px solid #d5dae0;background:#fff;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:22px;line-height:1;color:#525c69;z-index:5;
+  box-shadow:0 2px 8px rgba(0,0,0,.12);transition:opacity .2s;user-select:none}
+.riai .riai-arr:hover{background:#f5f7f9;color:#2067b0}
+.riai .riai-arr.r{right:10px}.riai .riai-arr.l{left:350px;opacity:0;pointer-events:none}
+.riai .riai-more{position:absolute;right:4px;top:-22px;font-size:12px;color:#2067b0;cursor:pointer;transition:opacity .2s}
+.riai .riai-more:hover{text-decoration:underline}
+.riai table.riai-h{width:100%;border-collapse:collapse;font-size:12px;margin:0}
+.riai table.riai-h td{border:1px solid #e1e5ea;padding:2px 5px;text-align:center;white-space:nowrap}
+.riai table.riai-h tr.y td{background:#e3f4dc;color:#2b6a1c}
+.riai table.riai-h tr.n td{background:#fdf3d6;color:#7a5a0c}
+.riai table.riai-h a{color:inherit;text-decoration:underline}
+.riai .riai-hn{text-align:left;color:#80868e;font-size:11px;margin:4px 0 1px}
+.riai .riai-lg{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px}
+.riai .riai-lg.y{background:#c5e8b7}.riai .riai-lg.n{background:#f7e3a3}
 .riai .riai-matrix{width:auto;min-width:100%;border-collapse:separate;border-spacing:0}
 .riai .riai-matrix td.c,.riai .riai-matrix th.c{text-align:center;min-width:170px;max-width:220px}
 /* колонки «Позиция» и «Кол-во» остаются на месте при прокрутке вправо */
@@ -274,6 +295,9 @@ $box = 'riai-box-' . $purchaseId;
 <?php if (!$cols): ?>
 <div class="note">По истории предложить некого — позиции закупки раньше не встречались.</div>
 <?php else: ?>
+<div class="riai-wrap" id="<?= $box ?>-w">
+<?php $hidden = max(0, count($cols) - 3); ?>
+<span class="riai-more" data-d="1"><?= $hidden ? 'ещё поставщики →' : '' ?></span>
 <div class="riai-scroll">
 <table class="riai-matrix">
 <tr>
@@ -314,19 +338,31 @@ $box = 'riai-box-' . $purchaseId;
 </tr>
 <?php endforeach; ?>
 <tr>
-  <td class="riai-fix1">Где была эта цена</td><td class="riai-fix2"></td>
+  <td class="riai-fix1">Где была эта цена
+    <div class="riai-small riai-muted" style="margin-top:4px"><span class="riai-lg y">&nbsp;</span> выбрали
+      <span class="riai-lg n">&nbsp;</span> не выбрали</div></td><td class="riai-fix2"></td>
   <?php foreach ($cols as $i => $s): ?>
   <td class="c riai-small<?= $sepCls($i) ?>"><?php
-      $lines = [];
+      // мини-таблица: № запроса | дата | цена; зелёный — выбрали, жёлтый — нет
+      $pool = $i < $nMain ? 'cells' : $morePool;
+      $many = count($r['positions']) > 1;
+      $out = '';
       foreach ($r['positions'] as $p) {
           $c = $cellOf($i, $s, $p['id']);
           if (!$c) continue;
-          $lines[] = '№' . $num[$p['id']] . ': ' . $reqLink($c) . '<br><span class="riai-muted">' . $h($c['date']) . ' · '
-              . ($c['selected'] ? '<span class="riai-sel">выбран</span>' : 'не выбран')
-              . ($c['purchase_id'] ? ' · <a href="' . $lnkPurchase($c['purchase_id']) . '" target="_blank">закупка ' . (int)$c['purchase_id'] . '</a>' : '')
-              . '</span>';
+          $rows = $s['hist'][$pool][$p['id']] ?? [$c];
+          $t = '';
+          foreach ($rows as $o) {
+              $no = $o['request_id']
+                  ? '<a href="' . $lnkRequest($o['request_id']) . '" target="_blank" title="' . $h($o['request_title']) . '">' . (int)$o['request_id'] . '</a>'
+                  : '—';
+              $pr = $o['price'] ? $money($o['price'], $o['price'] < 100 ? 2 : 0) : '—';
+              $tip = $o['purchase_id'] ? ' title="Закупка ' . (int)$o['purchase_id'] . '"' : '';
+              $t .= '<tr class="' . ($o['selected'] ? 'y' : 'n') . '"' . $tip . '><td>' . $no . '</td><td>' . $h($o['date']) . '</td><td>' . $pr . '</td></tr>';
+          }
+          $out .= ($many ? '<div class="riai-hn">№' . $num[$p['id']] . '</div>' : '') . '<table class="riai-h">' . $t . '</table>';
       }
-      echo implode('<div style="height:6px"></div>', $lines);
+      echo $out;
   ?></td>
   <?php endforeach; ?>
 </tr>
@@ -365,6 +401,27 @@ $box = 'riai-box-' . $purchaseId;
 </tr>
 </table>
 </div>
+<div class="riai-fade l"></div><div class="riai-fade r"></div>
+<div class="riai-arr l" data-d="-1" title="Назад">&#8249;</div>
+<div class="riai-arr r" data-d="1" title="Ещё поставщики">&#8250;</div>
+</div>
+<script>
+(function(){
+  var w = document.getElementById('<?= $box ?>-w'); if (!w) return;
+  var sc = w.querySelector('.riai-scroll'), q = function(c){ return w.querySelector(c); };
+  function upd(){
+    var max = sc.scrollWidth - sc.clientWidth, x = sc.scrollLeft, end = x >= max - 4, start = x <= 4;
+    if (max <= 4) { end = true; start = true; }
+    [['.riai-fade.r', end], ['.riai-arr.r', end], ['.riai-more', end], ['.riai-fade.l', start], ['.riai-arr.l', start]]
+      .forEach(function(a){ var el = q(a[0]); if (!el) return; el.style.opacity = a[1] ? 0 : 1; el.style.pointerEvents = a[1] ? 'none' : ''; });
+    q('.riai-fade.r').style.pointerEvents = 'none'; q('.riai-fade.l').style.pointerEvents = 'none';
+  }
+  w.querySelectorAll('[data-d]').forEach(function(el){
+    el.addEventListener('click', function(){ sc.scrollBy({left: (+el.getAttribute('data-d')) * 2 * 250, behavior: 'smooth'}); });
+  });
+  sc.addEventListener('scroll', upd); window.addEventListener('resize', upd); upd(); setTimeout(upd, 300);
+})();
+</script>
 <?php if (count($r['suppliers']) > count($cols)): ?>
 <div class="riai-muted riai-small" style="margin-top:4px">Ещё поставщиков в истории: <?= count($r['suppliers']) - count($cols) ?> — см. аналоги ниже.</div>
 <?php endif; ?>

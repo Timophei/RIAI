@@ -223,7 +223,9 @@ def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=
                             (_sort_date(d["last"]["date"]), d["last"]["price"] is not None):
                         d["last"] = of
                     # ячейка матрицы: самое свежее предложение с ценой, сопоставимое — в приоритете
-                    pool = d["cells"] if own(o) else d["cells_other"]
+                    pname = "cells" if own(o) else "cells_other"
+                    pool = d[pname]
+                    d.setdefault("_hist", {}).setdefault(pname, {}).setdefault(str(pid_cur), []).append(of)
                     cell = pool.get(str(pid_cur))
                     if cell is not None and cell["analog"]:
                         cell = None
@@ -305,6 +307,24 @@ def advise(purchase_id, positions, k=8, max_columns=8, per_position=3, max_more=
     # Поставщики. price_index: в среднем по позициям, во сколько раз дороже лучшей цены (1.0 — самый дешёвый)
     sups = []
     for d in by_sup.values():
+        # история для ячейки: до 3 последних запросов этому поставщику по позиции (аналог — один, как в ячейке)
+        hist = d.pop("_hist", {})
+        d["hist"] = {}
+        for pname in ("cells", "cells_other"):
+            for key, cell in d[pname].items():
+                if cell["analog"]:
+                    rows = [cell]
+                else:
+                    rows, seen = [], set()
+                    for x in sorted(hist.get(pname, {}).get(key, []),
+                                    key=lambda x: (_sort_date(x["date"]), x["price"] is not None), reverse=True):
+                        rk = x["request_id"] or x["offer_id"]
+                        if rk not in seen:
+                            seen.add(rk)
+                            rows.append(x)
+                d["hist"].setdefault(pname, {})[key] = [
+                    {k: x[k] for k in ("request_id", "request_title", "purchase_id", "date", "price", "unit",
+                                       "selected", "analog")} for x in rows[:3]]
         ratios = [v / best_up[k] for k, v in d.pop("_best").items() if best_up.get(k)]
         d["price_index"] = round(sum(ratios) / len(ratios), 2) if ratios else None
         d["relevance"] = round(sum(d.pop("_rel").values()), 2)
@@ -527,6 +547,7 @@ async def api_advice(request: Request):
     ck = (pid, k, ncol, cat, json.dumps(positions, sort_keys=True, ensure_ascii=False), _state["sync"])
     hit = _cache.get(ck)
     if hit and time.time() - hit[0] < CACHE_SEC and not body.get("refresh"):
+        log_use(pid, body, positions, True, 0)
         return JSONResponse(dict(hit[1], timing=dict(hit[1].get("timing", {}), cached=True)))
     try:
         d = advise(pid, positions, k, max_columns=ncol, category_id=cat)
@@ -535,7 +556,53 @@ async def api_advice(request: Request):
     if len(_cache) > 500:
         _cache.clear()
     _cache[ck] = (time.time(), d)
+    log_use(pid, body, positions, False, d.get("timing", {}).get("total"))
     return JSONResponse(d)
+
+
+def log_use(pid, body, positions, cached, sec):
+    """Счётчик: каждое открытие вкладки (кто, какая закупка, из кэша ли, сколько секунд)."""
+    try:
+        u = body.get("user") or {}
+        con = rcon()
+        con.execute("INSERT INTO usage(ts, purchase_id, user_id, user_name, positions, cached, sec, refresh) "
+                    "VALUES(datetime('now','localtime'),?,?,?,?,?,?,?)",
+                    (pid, u.get("id"), u.get("name"), len(positions), 1 if cached else 0, sec,
+                     1 if body.get("refresh") else 0))
+        con.commit()
+    except Exception as ex:
+        _state.setdefault("last_errors", []).append(f"usage: {ex}")
+
+
+@app.get("/stats", response_class=HTMLResponse)
+def stats(key: str = ""):
+    """Сводка использования: /stats?key=API_KEY"""
+    if not key_ok(key):
+        return HTMLResponse("Нет доступа", status_code=403)
+    con = rcon()
+    e = html.escape
+    first = con.execute("SELECT MIN(ts) FROM usage").fetchone()[0]
+    days = con.execute("""SELECT substr(ts,1,10) d, COUNT(*), COUNT(DISTINCT purchase_id), COUNT(DISTINCT user_id),
+                          SUM(cached), ROUND(AVG(CASE WHEN cached=0 THEN sec END),1)
+                          FROM usage GROUP BY d ORDER BY d DESC LIMIT 60""").fetchall()
+    users = con.execute("""SELECT COALESCE(user_name, user_id, '—'), COUNT(*), COUNT(DISTINCT purchase_id), MAX(ts)
+                           FROM usage GROUP BY user_id ORDER BY 2 DESC LIMIT 50""").fetchall()
+    # запросы, созданные кнопкой вкладки, — по названию «Запрос: <компания>» (видны после синхронизации)
+    made = con.execute("""SELECT substr(created,1,10) d, COUNT(*) FROM requests WHERE title LIKE 'Запрос: %'
+                          GROUP BY d ORDER BY d DESC LIMIT 60""").fetchall()
+    tot = con.execute("SELECT COUNT(*), COUNT(DISTINCT purchase_id), COUNT(DISTINCT user_id) FROM usage").fetchone()
+    row = lambda r: "<tr>" + "".join(f"<td>{e(str(x if x is not None else '—'))}</td>" for x in r) + "</tr>"
+    return (f'<!doctype html><meta charset="utf-8"><style>{CSS}</style>'
+            f'<h3>Использование вкладки «Подсказки снабжения»</h3>'
+            f'<div class="note">Считается с {e(str(first or "—"))}. Всего открытий: {tot[0]}, закупок: {tot[1]}, '
+            f'пользователей: {tot[2]}.</div>'
+            f'<h3>По дням</h3><table><tr><th>День</th><th>Открытий</th><th>Закупок</th><th>Пользователей</th>'
+            f'<th>Из кэша</th><th>Среднее время, с</th></tr>{"".join(map(row, days))}</table>'
+            f'<h3>Кто пользуется</h3><table><tr><th>Пользователь</th><th>Открытий</th><th>Закупок</th>'
+            f'<th>Последний раз</th></tr>{"".join(map(row, users))}</table>'
+            f'<h3>Запросы поставщику, созданные кнопкой</h3><div class="note">По названию «Запрос: …» — '
+            f'учтите, если такие названия заводили и вручную.</div>'
+            f'<table><tr><th>День</th><th>Создано</th></tr>{"".join(map(row, made))}</table>')
 
 
 @app.get("/preview", response_class=HTMLResponse)
