@@ -239,19 +239,19 @@ $box = 'riai-box-' . $purchaseId;
 .riai .riai-fade{position:absolute;top:1px;bottom:1px;width:60px;pointer-events:none;transition:opacity .2s;z-index:4}
 .riai .riai-fade.r{right:1px;background:linear-gradient(to right,rgba(255,255,255,0),#fff)}
 .riai .riai-fade.l{left:341px;background:linear-gradient(to left,rgba(255,255,255,0),#fff);opacity:0}
-.riai .riai-arr{position:absolute;top:120px;width:38px;height:38px;border-radius:50%;border:1px solid #d5dae0;background:#fff;
-  display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:22px;line-height:1;color:#525c69;z-index:5;
-  box-shadow:0 2px 8px rgba(0,0,0,.12);transition:opacity .2s;user-select:none}
-.riai .riai-arr:hover{background:#f5f7f9;color:#2067b0}
+.riai .riai-arr{position:absolute;top:120px;width:38px;height:38px;border-radius:50%;border:1px solid #f3c6d6;background:#fdeef4;
+  display:flex;align-items:center;justify-content:center;cursor:pointer;font-size:22px;line-height:1;color:#c2477a;z-index:5;
+  box-shadow:0 2px 8px rgba(194,71,122,.18);transition:opacity .2s,background .15s;user-select:none}
+.riai .riai-arr:hover{background:#f9d9e6;color:#a8325f}
 .riai .riai-arr.r{right:10px}.riai .riai-arr.l{left:350px;opacity:0;pointer-events:none}
-.riai .riai-more{position:absolute;right:4px;top:-22px;font-size:12px;color:#2067b0;cursor:pointer;transition:opacity .2s}
+.riai .riai-more{position:absolute;right:4px;top:-22px;font-size:12px;color:#c2477a;cursor:pointer;transition:opacity .2s}
 .riai .riai-more:hover{text-decoration:underline}
 .riai table.riai-h{width:100%;border-collapse:collapse;font-size:12px;margin:0}
 .riai table.riai-h td{border:1px solid #e1e5ea;padding:2px 5px;text-align:center;white-space:nowrap}
 .riai table.riai-h tr.y td{background:#e3f4dc;color:#2b6a1c}
 .riai table.riai-h tr.n td{background:#fdf3d6;color:#7a5a0c}
 .riai table.riai-h a{color:inherit;text-decoration:underline}
-.riai .riai-hn{text-align:left;color:#80868e;font-size:11px;margin:4px 0 1px}
+.riai .riai-hn{text-align:left;color:#525c69;font-size:11px;margin:4px 0 1px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .riai .riai-lg{display:inline-block;width:10px;height:10px;border-radius:2px;vertical-align:-1px}
 .riai .riai-lg.y{background:#c5e8b7}.riai .riai-lg.n{background:#f7e3a3}
 .riai .riai-matrix{width:auto;min-width:100%;border-collapse:separate;border-spacing:0}
@@ -360,7 +360,8 @@ $box = 'riai-box-' . $purchaseId;
               $tip = $o['purchase_id'] ? ' title="Закупка ' . (int)$o['purchase_id'] . '"' : '';
               $t .= '<tr class="' . ($o['selected'] ? 'y' : 'n') . '"' . $tip . '><td>' . $no . '</td><td>' . $h($o['date']) . '</td><td>' . $pr . '</td></tr>';
           }
-          $out .= ($many ? '<div class="riai-hn">№' . $num[$p['id']] . '</div>' : '') . '<table class="riai-h">' . $t . '</table>';
+          $short = mb_strlen($p['name']) > 24 ? rtrim(mb_substr($p['name'], 0, 22)) . '…' : $p['name'];
+          $out .= ($many ? '<div class="riai-hn" title="' . $h($p['name']) . '">' . $num[$p['id']] . '. ' . $h($short) . '</div>' : '') . '<table class="riai-h">' . $t . '</table>';
       }
       echo $out;
   ?></td>
